@@ -263,6 +263,11 @@ export default function RecebendoChamadas({
     typeof distanciaAteOrigem === "number"
       ? `${minutosEstimados(distanciaAteOrigem)} min (${emDistancia(distanciaAteOrigem)})`
       : "Embarque";
+  // mesmo formato do embarque: minutos e distância da corrida até o fim
+  const ateDestino =
+    typeof distanciaDaCorrida === "number"
+      ? `${minutosEstimados(distanciaDaCorrida)} min (${emDistancia(distanciaDaCorrida)})`
+      : "Destino";
   const enderecoPartida = origem
     ? enderecoCurto(origem)
     : "Endereço de partida";
@@ -289,9 +294,15 @@ export default function RecebendoChamadas({
         />
         {/* forma de pagamento: canto de cima à esquerda do card */}
         {!negociavel ? (
-          <View style={[styles.chipPagamento, styles.chipPagamentoTopo]}>
-            <Ionicons name={pagamento.nome} size={15} color={pagamento.cor} />
-            <Text style={styles.chipPagamentoTexto}>{pagamento.rotulo}</Text>
+          <View style={styles.chipsTopo}>
+            <View style={styles.chipPagamento}>
+              <Ionicons name={pagamento.nome} size={15} color={pagamento.cor} />
+              <Text style={styles.chipPagamentoTexto}>{pagamento.rotulo}</Text>
+            </View>
+            {/* a categoria é um badge ao lado da forma de pagamento */}
+            <View style={styles.chipPagamento}>
+              <Text style={styles.chipCategoriaTexto}>{titulo}</Text>
+            </View>
           </View>
         ) : null}
         {/* fechar dentro do card, no canto de cima à direita */}
@@ -337,9 +348,6 @@ export default function RecebendoChamadas({
           </Text>
         ) : null}
         {!negociavel ? (
-          <Text style={styles.tituloCentral}>{titulo}</Text>
-        ) : null}
-        {!negociavel ? (
           <View style={styles.chipsLinha}>
             {compartilhada ? (
               <View style={styles.chipCompartilhada}>
@@ -382,6 +390,7 @@ export default function RecebendoChamadas({
         <View style={styles.separador} />
 
         <View style={styles.ponto}>
+          <View style={styles.ligacao} />
           <View style={[styles.icone, styles.iconeEmbarque]}>
             <Ionicons name="arrow-up" size={13} color="#FFF" />
           </View>
@@ -395,6 +404,7 @@ export default function RecebendoChamadas({
 
         {paradas > 0 && !compartilhada ? (
           <View style={styles.ponto}>
+            <View style={styles.ligacao} />
             <View style={[styles.icone, styles.iconeParada]}>
               <MaterialIcons name="pin-drop" size={14} color="#111" />
             </View>
@@ -412,7 +422,7 @@ export default function RecebendoChamadas({
           </View>
           <View style={styles.pontoTextos}>
             <Text style={styles.pontoTempo}>
-              Destino
+              {ateDestino}
               {compartilhada
                 ? ` · ${compartilhada.passageiros} passageiros`
                 : ""}
@@ -575,12 +585,6 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   chipTexto: { color: "#FFF", fontSize: 16, fontWeight: "700" },
-  tituloCentral: {
-    color: "#FFF",
-    fontSize: 16,
-    fontWeight: "500",
-    marginTop: 2,
-  },
   valor: { color: "#FFF", fontSize: 44, fontWeight: "700", lineHeight: 52 },
   valorKm: { color: "#BDBDBD", fontSize: 15, marginTop: 2 },
   valorKmDestaque: { color: "#FFF", fontSize: 18, fontWeight: "700" },
@@ -593,7 +597,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 5,
   },
-  chipPagamentoTopo: { marginBottom: 6 },
+  chipsTopo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 6,
+  },
+  chipCategoriaTexto: { color: "#FFF", fontSize: 14, fontWeight: "600" },
   valorLinha: { flexDirection: "row", alignItems: "center", gap: 10 },
   chipMultiplicador: {
     flexDirection: "row",
@@ -604,7 +614,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  chipPagamentoTexto: { color: "#F5C542", fontSize: 14, fontWeight: "600" },
+  chipPagamentoTexto: { color: "#FFF", fontSize: 14, fontWeight: "600" },
   chipDinamico: {
     flexDirection: "row",
     alignItems: "center",
@@ -640,7 +650,23 @@ const styles = StyleSheet.create({
     backgroundColor: "#4A4A4A",
     marginVertical: 12,
   },
-  ponto: { flexDirection: "row", gap: 10, marginBottom: 10 },
+  ponto: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 10,
+    position: "relative",
+  },
+  // linha pontilhada que desce do centro da bolinha até a próxima
+  ligacao: {
+    position: "absolute",
+    left: 9,
+    top: 24,
+    bottom: -8,
+    width: 1,
+    borderStyle: "dashed",
+    borderWidth: 1,
+    borderColor: "#8A8A8A",
+  },
   icone: {
     width: 20,
     height: 20,
@@ -653,8 +679,8 @@ const styles = StyleSheet.create({
   iconeDestino: { backgroundColor: "#F2662F" },
   iconeParada: { backgroundColor: "#FBC02D" },
   pontoTextos: { flex: 1 },
-  pontoTempo: { color: "#FFF", fontSize: 17, fontWeight: "700" },
-  pontoEndereco: { color: "#DADADA", fontSize: 16, lineHeight: 21 },
+  pontoTempo: { color: "#FFF", fontSize: 23, fontWeight: "700" },
+  pontoEndereco: { color: "#DADADA", fontSize: 20, lineHeight: 26 },
   paraOutraPessoa: {
     color: "#FBC02D",
     fontSize: 14,
