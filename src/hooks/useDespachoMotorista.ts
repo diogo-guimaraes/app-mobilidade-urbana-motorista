@@ -59,6 +59,8 @@ export interface OfertaCorrida {
   valor_motorista: number;
   // chamada de região com preço dinâmico: o multiplicador (1,5x) e quanto ele soma em R$
   dinamico?: { multiplicador: number | null; valor: number } | null;
+  // taxa de deslocamento já somada ao valor da corrida, em R$
+  taxa_deslocamento?: number | null;
   origem: string;
   destino: string | null;
   paradas: number;

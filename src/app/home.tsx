@@ -774,6 +774,7 @@ export default function Home() {
           }
           valor={ofertaExibida.valor_motorista}
           dinamico={ofertaExibida.dinamico}
+          taxaDeslocamento={ofertaExibida.taxa_deslocamento}
           distanciaAteOrigem={ofertaExibida.distancia_ate_origem_km}
           distanciaDaCorrida={ofertaExibida.distancia_corrida_km}
           origem={ofertaExibida.origem}

@@ -25,6 +25,7 @@ import {
 } from "react-native-safe-area-context";
 import CentralGanhos from "./CentralGanhos";
 import EditarPainelGanhos from "./EditarPainelGanhos";
+import { AZUL_DE_DESTAQUE } from "@/theme/azul";
 import HistoricoCorridas from "./HistoricoCorridas";
 import ObjetivoSemanal from "./ObjetivoSemanal";
 import SeusGanhos, { type PeriodoGanhos } from "./SeusGanhos";
@@ -835,13 +836,13 @@ const styles = StyleSheet.create({
     marginTop: 20,
     minHeight: 48,
     borderRadius: 12,
-    // o amarelo dos botões principais do app (como o Conectar), com texto preto
+    // o azul dos botões principais do app (como o Conectar), com texto branco
     // nos dois temas
-    backgroundColor: "#FFD600",
+    backgroundColor: AZUL_DE_DESTAQUE,
     alignItems: "center",
     justifyContent: "center",
   },
-  botaoCentralTexto: { color: "#111", fontSize: 17, fontWeight: "800" },
+  botaoCentralTexto: { color: "#FFF", fontSize: 17, fontWeight: "800" },
   meta: {},
   metaTitulo: {
     fontSize: 18,

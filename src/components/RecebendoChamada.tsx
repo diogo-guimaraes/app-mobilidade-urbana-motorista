@@ -24,6 +24,98 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 // carregado só quando usado: a câmera nativa não existe no Expo Go
 const DetectorDeGesto = lazy(() => import("./DetectorDeGesto"));
 
+// Ondas que saem de fora do canto inferior esquerdo e sobem pelo cartão, por
+// trás do conteúdo. O cartão corta o que passar da borda (overflow hidden).
+// Um único relógio (0 a 1) move as ondas, cada uma defasada em 1/ONDAS do
+// ciclo. Com uma só onda, ela some um pouco antes do fim e há uma pausa curta.
+const ONDAS = 1;
+const DURACAO_CICLO = 2200;
+const PASSOS = 12;
+const ESCALA_FINAL = 14;
+const OPACIDADE_INICIAL = 0.2;
+
+const desacelera = (p: number) => 1 - (1 - p) * (1 - p);
+
+// Valores da onda ao longo do relógio t (0 a 1), com a fase deslocada em "d":
+// a onda começa em p = d, chega a p = 1 e recomeça em p = 0 até voltar a d.
+function pontosDaOnda(d: number, valorEm: (p: number) => number) {
+  const entrada: number[] = [];
+  const saida: number[] = [];
+  for (let k = 0; k <= PASSOS; k++) {
+    const p = k / PASSOS;
+    if (p >= d - 1e-9) {
+      entrada.push(p - d);
+      saida.push(valorEm(p));
+    }
+  }
+  if (d > 0) {
+    entrada.push(1 - d + 1e-4);
+    saida.push(valorEm(0));
+    for (let k = 1; k <= PASSOS; k++) {
+      const p = k / PASSOS;
+      if (p <= d + 1e-9) {
+        entrada.push(Math.min(1, p + 1 - d));
+        saida.push(valorEm(p));
+      }
+    }
+  }
+  return { inputRange: entrada, outputRange: saida };
+}
+
+function OndasPulsando({ cor }: { cor: string }) {
+  const [relogio] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(relogio, {
+        toValue: 1,
+        duration: DURACAO_CICLO,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [relogio]);
+
+  return (
+    <View pointerEvents="none" style={styles.ondasContainer}>
+      {Array.from({ length: ONDAS }, (_, i) => {
+        const d = i / ONDAS;
+        return (
+          <Animated.View
+            key={i}
+            style={[
+              styles.onda,
+              { backgroundColor: cor },
+              {
+                opacity: relogio.interpolate(
+                  pontosDaOnda(
+                    d,
+                    (p) => OPACIDADE_INICIAL * Math.max(0, 1 - p / 0.85),
+                  ),
+                ),
+                transform: [
+                  {
+                    scale: relogio.interpolate(
+                      pontosDaOnda(
+                        d,
+                        (p) => 0.4 + (ESCALA_FINAL - 0.4) * desacelera(p),
+                      ),
+                    ),
+                  },
+                ],
+              },
+            ]}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
+const RAIO_CARTAO = 22;
+
 const emReaisCurto = (valor: number) =>
   `R$${valor.toFixed(2).replace(".", ",")}`;
 
@@ -45,6 +137,8 @@ interface RecebendoChamadaProps {
   valor?: number;
   // preço dinâmico embutido no valor: aparece como chip quando a chamada é dinâmica
   dinamico?: { multiplicador: number | null; valor: number } | null;
+  // taxa de deslocamento já somada ao valor, em R$
+  taxaDeslocamento?: number | null;
   distanciaAteOrigem?: number;
   distanciaDaCorrida?: number;
   origem?: string;
@@ -112,6 +206,7 @@ export default function RecebendoChamadas({
   onPropor,
   valor = 8.2,
   dinamico = null,
+  taxaDeslocamento = null,
   distanciaAteOrigem,
   distanciaDaCorrida,
   origem,
@@ -246,12 +341,6 @@ export default function RecebendoChamadas({
     pararSom();
   };
 
-  // o tempo da chamada: a parte clara do topo e a barra encolhem juntas
-  const larguraDoTempo = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0%", "100%"],
-  });
-
   const emReais = (valorEmReais: number) =>
     `R$${valorEmReais.toFixed(2).replace(".", ",")}`;
 
@@ -285,74 +374,223 @@ export default function RecebendoChamadas({
     .concat(negociavel ? [pagamento.rotulo] : [])
     .join(" · ");
 
-  const conteudo = (
+  // a cor do cartão: azul na corrida normal, verde no Negocia
+  const corDestaque = negociavel ? "#12A150" : "#2563EB";
+
+  // barra do tempo na lateral esquerda: desce como um termômetro até a
+  // chamada expirar
+  const barraDoTempo = (
+    <View pointerEvents="none" style={styles.trilhoLateral}>
+      <Animated.View
+        style={[
+          styles.barraLateral,
+          {
+            backgroundColor: negociavel ? corDestaque : "#FFD400",
+            height: progress.interpolate({
+              inputRange: [0, 1],
+              outputRange: ["0%", "100%"],
+            }),
+          },
+        ]}
+      />
+    </View>
+  );
+
+  // fechar dentro do card, no canto de cima à direita
+  const botaoFechar = (
+    <TouchableOpacity
+      style={[
+        styles.fechar,
+        negociavel ? styles.fecharNegocia : styles.fecharNormal,
+      ]}
+      activeOpacity={0.8}
+      accessibilityRole="button"
+      accessibilityLabel={
+        negociavel
+          ? "Fechar a chamada, não afeta a taxa de aceitação"
+          : "Recusar a chamada"
+      }
+      onPress={negociavel ? dispensar : closeAndUnload}
+    >
+      <Ionicons name="close" size={negociavel ? 20 : 22} color="#FFF" />
+      {negociavel ? (
+        <Text style={styles.fecharTexto}>Não afeta a TA</Text>
+      ) : null}
+    </TouchableOpacity>
+  );
+
+  // "3 min (1,2 km)": o tempo em destaque e a distância mais apagada. Na
+  // coluna estreita da corrida normal os textos são um pouco menores.
+  const tituloDoPonto = (texto: string, complemento = "") => {
+    const [tempo, distancia] = texto.split(" (");
+    return (
+      <Text
+        style={[styles.pontoTempo, !negociavel && styles.pontoTempoEstreito]}
+      >
+        {negociavel || !distancia ? (
+          texto
+        ) : (
+          <>
+            {tempo}
+            <Text style={styles.pontoDistancia}>{`  (${distancia}`}</Text>
+          </>
+        )}
+        {complemento}
+      </Text>
+    );
+  };
+  const estiloEndereco = [
+    styles.pontoEndereco,
+    !negociavel && styles.pontoEnderecoEstreito,
+  ];
+  const linhasDoEndereco = negociavel ? 2 : 3;
+
+  const rota = (
     <>
-      <View style={styles.topo}>
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.tempoFundo, { width: larguraDoTempo }]}
-        />
-        {/* forma de pagamento: canto de cima à esquerda do card */}
-        {!negociavel ? (
-          <View style={styles.chipsTopo}>
-            <View style={styles.chipPagamento}>
-              <Ionicons name={pagamento.nome} size={15} color={pagamento.cor} />
-              <Text style={styles.chipPagamentoTexto}>{pagamento.rotulo}</Text>
-            </View>
-            {/* a categoria é um badge ao lado da forma de pagamento */}
-            <View style={styles.chipPagamento}>
-              <Text style={styles.chipCategoriaTexto}>{titulo}</Text>
-            </View>
+      <View style={styles.ponto}>
+        <View style={styles.ligacao} />
+        <View style={[styles.icone, styles.iconeEmbarque]}>
+          <Ionicons name="person" size={15} color="#FFF" />
+        </View>
+        <View style={styles.pontoTextos}>
+          {tituloDoPonto(ateEmbarque)}
+          <Text style={estiloEndereco} numberOfLines={linhasDoEndereco}>
+            {enderecoPartida}
+          </Text>
+        </View>
+      </View>
+
+      {paradas > 0 && !compartilhada ? (
+        <View style={styles.ponto}>
+          <View style={styles.ligacao} />
+          <View style={[styles.icone, styles.iconeParada]}>
+            <MaterialIcons name="pin-drop" size={16} color="#FFF" />
           </View>
-        ) : null}
-        {/* fechar dentro do card, no canto de cima à direita */}
-        <TouchableOpacity
-          style={[
-            styles.fechar,
-            negociavel ? styles.fecharNegocia : styles.fecharNormal,
-          ]}
-          activeOpacity={0.8}
-          accessibilityRole="button"
-          accessibilityLabel={
-            negociavel
-              ? "Fechar a chamada, não afeta a taxa de aceitação"
-              : "Recusar a chamada"
-          }
-          onPress={negociavel ? dispensar : closeAndUnload}
-        >
-          <Ionicons name="close" size={negociavel ? 20 : 22} color="#FFF" />
-          {negociavel ? (
-            <Text style={styles.fecharTexto}>Não afeta a TA</Text>
-          ) : null}
-        </TouchableOpacity>
-        {negociavel ? (
-          <View style={styles.chip}>
-            <Text style={styles.chipTexto}>{titulo}</Text>
+          <View style={styles.pontoTextos}>
+            {tituloDoPonto(
+              `${paradas} ${paradas === 1 ? "Parada" : "Paradas"}`,
+            )}
           </View>
-        ) : null}
-        <View style={styles.valorLinha}>
-          <Text style={styles.valor}>{emReais(valor)}</Text>
-          {!negociavel && dinamico?.multiplicador ? (
-            <View style={styles.chipMultiplicador}>
-              <Ionicons name="flash" size={15} color="#FFC400" />
-              <Text style={styles.chipDinamicoTexto}>
-                {textoDoMultiplicador(dinamico.multiplicador)}
-              </Text>
-            </View>
+        </View>
+      ) : null}
+
+      <View style={styles.ponto}>
+        <View style={[styles.icone, styles.iconeDestino]}>
+          <Ionicons name="arrow-down" size={17} color="#FFF" />
+        </View>
+        <View style={styles.pontoTextos}>
+          {tituloDoPonto(
+            ateDestino,
+            compartilhada ? ` · ${compartilhada.passageiros} passageiros` : "",
+          )}
+          <Text style={estiloEndereco} numberOfLines={linhasDoEndereco}>
+            {enderecoDestino}
+          </Text>
+          {paraOutraPessoa ? (
+            <Text style={styles.paraOutraPessoa}>
+              Corrida para outra pessoa
+            </Text>
           ) : null}
         </View>
-        {valorPorKm ? (
-          <Text style={[styles.valorKm, !negociavel && styles.valorKmDestaque]}>
-            {/* no grupo o valor é da viagem inteira, não de um passageiro */}
-            {compartilhada ? `pela viagem toda · ${valorPorKm}` : valorPorKm}
-          </Text>
-        ) : null}
-        {!negociavel ? (
-          <View style={styles.chipsLinha}>
+      </View>
+    </>
+  );
+
+  // corrida normal: coluna colorida com o dinheiro e o passageiro, e coluna
+  // escura com o caminho e o botão
+  const conteudoNormal = (
+    <>
+      <View style={styles.duasColunas}>
+        <View style={[styles.painel, { backgroundColor: corDestaque }]}>
+          {/* camada translúcida que desce junto com a barra do tempo */}
+          {/* o invólucro cobre o painel inteiro, com o preenchimento (padding)
+              incluído: a altura em % é a mesma da barra lateral */}
+          <View pointerEvents="none" style={styles.painelTempoTrilho}>
+            <Animated.View
+              style={[
+                styles.painelTempo,
+                {
+                  height: progress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ["0%", "100%"],
+                  }),
+                },
+              ]}
+            />
+          </View>
+          <View style={styles.painelGrupo}>
+            <View style={styles.painelPagamento}>
+              <Ionicons name={pagamento.nome} size={16} color="#FFF" />
+              <Text style={styles.painelPagamentoTexto}>
+                {pagamento.rotulo.toUpperCase()}
+              </Text>
+            </View>
+            {/* o multiplicador do dinâmico fica ao lado do R$, sem caixa */}
+            <View style={styles.painelMoedaLinha}>
+              <Text style={styles.painelMoeda}>R$</Text>
+              {dinamico?.multiplicador ? (
+                <View style={styles.painelMultiplicador}>
+                  <Ionicons name="flash" size={16} color="#FFD400" />
+                  <Text style={styles.chipDinamicoTexto}>
+                    {textoDoMultiplicador(dinamico.multiplicador)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Text
+              style={styles.painelValor}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {valor.toFixed(2).replace(".", ",")}
+            </Text>
+            {valorPorKm ? (
+              <Text style={styles.painelTexto}>
+                {/* no grupo o valor é da viagem inteira */}
+                {compartilhada
+                  ? `pela viagem toda · ${valorPorKm}`
+                  : valorPorKm}
+              </Text>
+            ) : null}
+            {/* o valor incluído do dinâmico, em texto, numa seção própria */}
+            {dinamico || taxaDeslocamento || compartilhada ? (
+              <View style={styles.painelLinha} />
+            ) : null}
+            {dinamico ? (
+              <View style={styles.painelIncluido}>
+                <Ionicons name="cash" size={16} color="#FFF" />
+                <Text
+                  style={[styles.chipDinamicoTexto, styles.painelTextoCentro]}
+                >
+                  {`${emReaisCurto(dinamico.valor)} incluídos`}
+                </Text>
+              </View>
+            ) : null}
+            {taxaDeslocamento ? (
+              <View
+                style={[
+                  styles.painelIncluido,
+                  dinamico && styles.painelIncluidoSeguinte,
+                ]}
+              >
+                <Ionicons name="arrow-up-circle" size={18} color="#FFF" />
+                <Text
+                  style={[styles.chipDinamicoTexto, styles.painelTextoCentro]}
+                >
+                  {`Taxa de deslocamento ${emReaisCurto(taxaDeslocamento)}`}
+                </Text>
+              </View>
+            ) : null}
             {compartilhada ? (
-              <View style={styles.chipCompartilhada}>
-                <Ionicons name="people" size={15} color="#111" />
-                <Text style={styles.chipCompartilhadaTexto}>
+              <View style={styles.painelChip}>
+                <Ionicons name="people" size={14} color="#7DB4FF" />
+                <Text
+                  style={[
+                    styles.chipDinamicoTexto,
+                    styles.painelChipLongo,
+                    styles.textoCompartilhada,
+                  ]}
+                >
                   {`${compartilhada.embarques} embarques`}
                   {compartilhada.bonus_percentual > 0
                     ? ` · +${compartilhada.bonus_percentual}% bônus`
@@ -360,24 +598,49 @@ export default function RecebendoChamadas({
                 </Text>
               </View>
             ) : null}
-            {dinamico ? (
-              <View style={styles.chipDinamico}>
-                <Ionicons name="cash" size={15} color="#FFC400" />
-                <Text style={styles.chipDinamicoTexto}>
-                  {`${emReaisCurto(dinamico.valor)} incluídos`}
-                </Text>
-              </View>
+          </View>
+          <View style={styles.painelRodape}>
+            <View style={styles.painelLinha} />
+            <Text style={styles.painelCategoria}>{titulo}</Text>
+            {reputacao ? (
+              <Text style={styles.painelTexto}>★ {reputacao}</Text>
             ) : null}
           </View>
+        </View>
+
+        <View style={styles.lado}>
+          {/* o pulso nasce no canto de baixo da parte escura; atrás do
+              painel colorido ele não apareceria */}
+          <OndasPulsando cor={corDestaque} />
+          <View style={styles.ladoTopo}>
+            <Text style={styles.ladoTitulo}>Chamada</Text>
+          </View>
+          {botaoFechar}
+          {rota}
+          {/* o cartão inteiro aceita; o botão só deixa isso claro */}
+          <View style={[styles.aceitar, styles.aceitarNoRodape]}>
+            <Text style={styles.aceitarTexto}>Aceitar</Text>
+          </View>
+        </View>
+      </View>
+      {barraDoTempo}
+    </>
+  );
+
+  const conteudoNegocia = (
+    <>
+      <OndasPulsando cor={corDestaque} />
+      <View style={styles.topo}>
+        {botaoFechar}
+        <View style={styles.chip}>
+          <Text style={styles.chipTexto}>{titulo}</Text>
+        </View>
+        <Text style={styles.valor}>{emReais(valor)}</Text>
+        {valorPorKm ? (
+          <Text style={styles.valorKm}>
+            {compartilhada ? `pela viagem toda · ${valorPorKm}` : valorPorKm}
+          </Text>
         ) : null}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.tempoBarra,
-            negociavel ? styles.tempoBarraNegocia : styles.tempoBarraNormal,
-            { width: larguraDoTempo },
-          ]}
-        />
       </View>
 
       <View style={styles.corpo}>
@@ -386,98 +649,47 @@ export default function RecebendoChamadas({
           <Text style={styles.reputacaoTexto}>{reputacao}</Text>
         </View>
 
-
         <View style={styles.separador} />
 
-        <View style={styles.ponto}>
-          <View style={styles.ligacao} />
-          <View style={[styles.icone, styles.iconeEmbarque]}>
-            <Ionicons name="arrow-up" size={13} color="#FFF" />
-          </View>
-          <View style={styles.pontoTextos}>
-            <Text style={styles.pontoTempo}>{ateEmbarque}</Text>
-            <Text style={styles.pontoEndereco} numberOfLines={2}>
-              {enderecoPartida}
-            </Text>
-          </View>
-        </View>
+        {rota}
 
-        {paradas > 0 && !compartilhada ? (
-          <View style={styles.ponto}>
-            <View style={styles.ligacao} />
-            <View style={[styles.icone, styles.iconeParada]}>
-              <MaterialIcons name="pin-drop" size={14} color="#111" />
-            </View>
-            <View style={styles.pontoTextos}>
-              <Text style={styles.pontoTempo}>
-                {paradas} {paradas === 1 ? "Parada" : "Paradas"}
-              </Text>
-            </View>
-          </View>
-        ) : null}
-
-        <View style={styles.ponto}>
-          <View style={[styles.icone, styles.iconeDestino]}>
-            <Ionicons name="arrow-down" size={13} color="#FFF" />
-          </View>
-          <View style={styles.pontoTextos}>
-            <Text style={styles.pontoTempo}>
-              {ateDestino}
-              {compartilhada
-                ? ` · ${compartilhada.passageiros} passageiros`
-                : ""}
-            </Text>
-            <Text style={styles.pontoEndereco} numberOfLines={2}>
-              {enderecoDestino}
-            </Text>
-            {paraOutraPessoa ? (
-              <Text style={styles.paraOutraPessoa}>
-                Corrida para outra pessoa
-              </Text>
-            ) : null}
-          </View>
-        </View>
-
-        {negociavel ? (
-          <>
+        <TouchableOpacity
+          style={styles.aceitar}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          onPress={() => acceptAndUnload()}
+        >
+          <Text style={styles.aceitarTexto}>
+            {`Aceitar por ${emReais(valor)}`}
+          </Text>
+        </TouchableOpacity>
+        <View style={styles.sugestoes}>
+          {sugestoes.map((sugerido) => (
             <TouchableOpacity
-              style={styles.aceitar}
-              activeOpacity={0.85}
+              key={sugerido}
+              style={styles.sugestao}
+              activeOpacity={0.8}
               accessibilityRole="button"
-              onPress={() => acceptAndUnload()}
+              accessibilityLabel={`Propor ${emReais(sugerido)}`}
+              onPress={() => acceptAndUnload(sugerido)}
             >
-              <Text style={styles.aceitarTexto}>
-                {`Aceitar por ${emReais(valor)}`}
-              </Text>
+              <Text style={styles.sugestaoTexto}>{emReais(sugerido)}</Text>
             </TouchableOpacity>
-            <View style={styles.sugestoes}>
-              {sugestoes.map((sugerido) => (
-                <TouchableOpacity
-                  key={sugerido}
-                  style={styles.sugestao}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Propor ${emReais(sugerido)}`}
-                  onPress={() => acceptAndUnload(sugerido)}
-                >
-                  <Text style={styles.sugestaoTexto}>{emReais(sugerido)}</Text>
-                </TouchableOpacity>
-              ))}
-              {onEditarValor ? (
-                <TouchableOpacity
-                  style={[styles.sugestao, styles.editar]}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Propor outro valor"
-                  onPress={onEditarValor}
-                >
-                  <Ionicons name="pencil" size={20} color="#FFF" />
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          </>
-        ) : null}
+          ))}
+          {onEditarValor ? (
+            <TouchableOpacity
+              style={[styles.sugestao, styles.editar]}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Propor outro valor"
+              onPress={onEditarValor}
+            >
+              <Ionicons name="pencil" size={20} color="#FFF" />
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </View>
+      {barraDoTempo}
     </>
   );
 
@@ -509,7 +721,7 @@ export default function RecebendoChamadas({
         }
       >
         {negociavel ? (
-          <View style={styles.card}>{conteudo}</View>
+          <View style={styles.card}>{conteudoNegocia}</View>
         ) : (
           // corrida normal: o card inteiro é o botão de aceitar, como no 99
           <TouchableOpacity
@@ -520,7 +732,7 @@ export default function RecebendoChamadas({
             accessibilityHint="Toque no cartão para aceitar"
             onPress={() => acceptAndUnload()}
           >
-            {conteudo}
+            {conteudoNormal}
           </TouchableOpacity>
         )}
       </View>
@@ -550,13 +762,13 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: "rgba(255,255,255,0.12)",
   },
-  fecharNormal: { width: 40, height: 40, borderRadius: 20 },
+  fecharNormal: { top: 4, right: 4, width: 40, height: 40, borderRadius: 20 },
   fecharNegocia: { height: 36, borderRadius: 18, paddingHorizontal: 12 },
   fecharTexto: { color: "#FFF", fontSize: 15, fontWeight: "600" },
   cardArea: { paddingHorizontal: 12 },
   card: {
     backgroundColor: "#1F1F1F",
-    borderRadius: 16,
+    borderRadius: RAIO_CARTAO,
     overflow: "hidden",
   },
   topo: {
@@ -564,19 +776,18 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 16,
     alignItems: "flex-start",
-    backgroundColor: "#1F1F1F",
   },
-  topoCentralizado: { alignItems: "center" },
-  tempoFundo: {
+  ondasContainer: StyleSheet.absoluteFill,
+  onda: {
     position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: "#353535",
+    // centro fora do cartão, abaixo e à esquerda do canto: só a borda da
+    // onda entra no cartão, subindo, e o miolo nunca aparece
+    bottom: -90,
+    left: -90,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
   },
-  tempoBarra: { position: "absolute", left: 0, bottom: 0, height: 5 },
-  tempoBarraNormal: { backgroundColor: "#FFD400" },
-  tempoBarraNegocia: { backgroundColor: "#12A150" },
   chip: {
     borderRadius: 8,
     backgroundColor: "rgba(255,255,255,0.12)",
@@ -587,61 +798,7 @@ const styles = StyleSheet.create({
   chipTexto: { color: "#FFF", fontSize: 16, fontWeight: "700" },
   valor: { color: "#FFF", fontSize: 44, fontWeight: "700", lineHeight: 52 },
   valorKm: { color: "#BDBDBD", fontSize: 15, marginTop: 2 },
-  valorKmDestaque: { color: "#FFF", fontSize: 18, fontWeight: "700" },
-  chipPagamento: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderRadius: 999,
-    backgroundColor: "rgba(255,255,255,0.1)",
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  chipsTopo: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 6,
-  },
-  chipCategoriaTexto: { color: "#FFF", fontSize: 14, fontWeight: "600" },
-  valorLinha: { flexDirection: "row", alignItems: "center", gap: 10 },
-  chipMultiplicador: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    borderRadius: 999,
-    backgroundColor: "rgba(255,196,0,0.16)",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  chipPagamentoTexto: { color: "#FFF", fontSize: 14, fontWeight: "600" },
-  chipDinamico: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderRadius: 999,
-    backgroundColor: "rgba(255,196,0,0.16)",
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    marginTop: 8,
-  },
-  chipDinamicoTexto: { color: "#FFC400", fontSize: 14, fontWeight: "700" },
-  chipsLinha: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  chipCompartilhada: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderRadius: 999,
-    backgroundColor: "#F5C542",
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    marginTop: 8,
-  },
-  chipCompartilhadaTexto: { color: "#111", fontSize: 14, fontWeight: "700" },
+  chipDinamicoTexto: { color: "#FFD400", fontSize: 16, fontWeight: "700" },
   corpo: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 18 },
   reputacao: { flexDirection: "row", alignItems: "center", gap: 8 },
   reputacaoTexto: { color: "#FFF", fontSize: 16 },
@@ -659,8 +816,8 @@ const styles = StyleSheet.create({
   // linha pontilhada que desce do centro da bolinha até a próxima
   ligacao: {
     position: "absolute",
-    left: 9,
-    top: 24,
+    left: 11,
+    top: 28,
     bottom: -8,
     width: 1,
     borderStyle: "dashed",
@@ -668,34 +825,135 @@ const styles = StyleSheet.create({
     borderColor: "#8A8A8A",
   },
   icone: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 2,
+    marginTop: 1,
   },
-  iconeEmbarque: { backgroundColor: "#17C08A" },
+  iconeEmbarque: { backgroundColor: "#2563EB" },
   iconeDestino: { backgroundColor: "#F2662F" },
-  iconeParada: { backgroundColor: "#FBC02D" },
+  iconeParada: { backgroundColor: "#3B82F6" },
   pontoTextos: { flex: 1 },
   pontoTempo: { color: "#FFF", fontSize: 23, fontWeight: "700" },
   pontoEndereco: { color: "#DADADA", fontSize: 20, lineHeight: 26 },
   paraOutraPessoa: {
-    color: "#FBC02D",
-    fontSize: 14,
+    color: "#7DB4FF",
+    fontSize: 16,
     fontWeight: "700",
     marginTop: 4,
   },
   aceitar: {
     minHeight: 50,
     borderRadius: 12,
-    backgroundColor: "#FFD400",
+    backgroundColor: "#2563EB",
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 6,
+    marginTop: 8,
   },
-  aceitarTexto: { color: "#111", fontSize: 17, fontWeight: "600" },
+  trilhoLateral: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 8,
+    justifyContent: "flex-end",
+    backgroundColor: "#454545",
+  },
+  barraLateral: { width: "100%" },
+  aceitarTexto: { color: "#FFF", fontSize: 21, fontWeight: "700" },
+  // corrida normal em duas colunas
+  duasColunas: { flexDirection: "row", paddingLeft: 11 },
+  painel: {
+    width: "37%",
+    padding: 14,
+    overflow: "hidden",
+    justifyContent: "space-between",
+    gap: 16,
+  },
+  // tudo centralizado na coluna colorida
+  painelGrupo: { alignItems: "center", alignSelf: "stretch" },
+  // linha que separa as seções da coluna
+  painelLinha: {
+    alignSelf: "stretch",
+    height: 1,
+    backgroundColor: "rgba(255,255,255,0.45)",
+    marginVertical: 10,
+  },
+  painelIncluido: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+  },
+  painelIncluidoSeguinte: { marginTop: 8 },
+  painelTextoCentro: { flexShrink: 1, textAlign: "center", color: "#FFF" },
+  painelMoedaLinha: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 8,
+  },
+  painelMultiplicador: { flexDirection: "row", alignItems: "center", gap: 2 },
+  painelTempoTrilho: { ...StyleSheet.absoluteFill, justifyContent: "flex-end" },
+  painelTempo: { width: "100%", backgroundColor: "rgba(255,255,255,0.18)" },
+  painelPagamento: { flexDirection: "row", alignItems: "center", gap: 5 },
+  painelPagamentoTexto: { color: "#FFF", fontSize: 16, fontWeight: "700" },
+  painelMoeda: {
+    color: "#FFF",
+    fontSize: 32,
+    fontWeight: "700",
+    lineHeight: 38,
+  },
+  painelValor: {
+    color: "#FFF",
+    fontSize: 44,
+    fontWeight: "700",
+    lineHeight: 50,
+  },
+  painelTexto: {
+    color: "#FFF",
+    fontSize: 17,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  painelChip: {
+    flexDirection: "row",
+    alignSelf: "center",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: 12,
+    backgroundColor: "#1F1F1F",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    marginTop: 8,
+  },
+  painelChipLongo: { flexShrink: 1 },
+  textoCompartilhada: { color: "#7DB4FF" },
+  painelRodape: { gap: 2, alignItems: "center", alignSelf: "stretch" },
+  painelCategoria: {
+    color: "#FFF",
+    fontSize: 18,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  lado: {
+    flex: 1,
+    overflow: "hidden",
+    paddingLeft: 12,
+    paddingRight: 12,
+    paddingTop: 6,
+    paddingBottom: 14,
+  },
+  // altura do botão de fechar, que fica sobre esta linha
+  ladoTopo: { height: 48, justifyContent: "center", marginBottom: 4 },
+  ladoTitulo: { color: "#BDBDBD", fontSize: 17 },
+  pontoTempoEstreito: { fontSize: 22 },
+  pontoDistancia: { color: "#FFF", fontSize: 22, fontWeight: "700" },
+  pontoEnderecoEstreito: { fontSize: 18, lineHeight: 23 },
+  aceitarNoRodape: { marginTop: "auto" },
   sugestoes: { flexDirection: "row", gap: 8, marginTop: 10 },
   sugestao: {
     flex: 1,

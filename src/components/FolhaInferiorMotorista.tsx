@@ -216,7 +216,8 @@ export default function FolhaInferiorMotorista({
         style={style}
         fundo={escuro ? cores.painel : "#ffffff"}
         escuro={escuro}
-        comDegrade={nadaParaMostrar}
+        // no tema claro o fundo é branco liso; o degradê escurecia o topo
+        comDegrade={nadaParaMostrar && escuro}
       />
     ),
     [escuro, cores.painel, nadaParaMostrar],
