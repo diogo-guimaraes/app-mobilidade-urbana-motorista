@@ -187,7 +187,12 @@ export const CORRIDA_SIMULADA_PARA_AVALIAR: CorridaParaAvaliar = {
   corrida_destinos: [{ tipo: "destino", endereco: ENDERECO_DESTINO }],
 };
 
+// o selo do passageiro simulado é sorteado a cada chamada
+const sortearNivel = (): "prata" | "ouro" =>
+  Math.random() < 0.5 ? "prata" : "ouro";
+
 export function useSimuladorCorridaMotorista() {
+  const [nivel, setNivel] = useState(sortearNivel);
   const { mostrarToast } = useToast();
   const [avaliando, setAvaliando] = useState(false);
   // mapa com preço dinâmico de mentira: null (desligado) ou o modo mostrado
@@ -205,6 +210,7 @@ export function useSimuladorCorridaMotorista() {
     setFinalizada(false);
     setFila([]);
     setEtapa(nova);
+    if (nova === "oferta") setNivel(sortearNivel());
     setInicioEspera(
       nova === "motorista_chegou" ? new Date().toISOString() : null,
     );
@@ -217,7 +223,12 @@ export function useSimuladorCorridaMotorista() {
 
   const receberVarias = useCallback(() => {
     selecionarEtapa("oferta");
-    setFila(OFERTAS_EM_SEQUENCIA);
+    setFila(
+      OFERTAS_EM_SEQUENCIA.map((chamada) => ({
+        ...chamada,
+        passageiro_nivel: sortearNivel(),
+      })),
+    );
     setPlacar({ aceitas: 0, recusadas: 0 });
   }, [selecionarEtapa]);
 
@@ -365,7 +376,9 @@ export function useSimuladorCorridaMotorista() {
         : null;
 
     return {
-      oferta: emOferta ? (fila[0] ?? oferta) : null,
+      oferta: emOferta
+        ? (fila[0] ?? { ...oferta, passageiro_nivel: nivel })
+        : null,
       corrida,
       chegada,
       espera,
@@ -378,7 +391,7 @@ export function useSimuladorCorridaMotorista() {
             ? ROTA_ATE_DESTINO
             : null,
     };
-  }, [etapa, fila, inicioEspera]);
+  }, [etapa, fila, inicioEspera, nivel]);
 
   return {
     ativa: etapa !== null,

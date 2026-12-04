@@ -61,6 +61,8 @@ export interface OfertaCorrida {
   dinamico?: { multiplicador: number | null; valor: number } | null;
   // taxa de deslocamento já somada ao valor da corrida, em R$
   taxa_deslocamento?: number | null;
+  // selo do passageiro; por enquanto só o simulador preenche
+  passageiro_nivel?: "prata" | "ouro" | null;
   origem: string;
   destino: string | null;
   paradas: number;

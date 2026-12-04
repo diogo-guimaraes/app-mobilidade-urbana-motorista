@@ -20,6 +20,7 @@ import {
   valoresSugeridos,
 } from "@/domain/negocia";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTema } from "@/theme/tema";
 
 // carregado só quando usado: a câmera nativa não existe no Expo Go
 const DetectorDeGesto = lazy(() => import("./DetectorDeGesto"));
@@ -116,6 +117,12 @@ function OndasPulsando({ cor }: { cor: string }) {
 
 const RAIO_CARTAO = 22;
 
+// selo de segurança do passageiro: o nome e a cor do escudo
+const SELOS_DO_PASSAGEIRO = {
+  prata: { rotulo: "Nível Prata", cor: "#C9D1DB" },
+  ouro: { rotulo: "Nível Ouro", cor: "#FFC531" },
+} as const;
+
 const emReaisCurto = (valor: number) =>
   `R$${valor.toFixed(2).replace(".", ",")}`;
 
@@ -139,6 +146,8 @@ interface RecebendoChamadaProps {
   dinamico?: { multiplicador: number | null; valor: number } | null;
   // taxa de deslocamento já somada ao valor, em R$
   taxaDeslocamento?: number | null;
+  // selo do passageiro ao lado das corridas dele
+  nivelPassageiro?: "prata" | "ouro" | null;
   distanciaAteOrigem?: number;
   distanciaDaCorrida?: number;
   origem?: string;
@@ -207,6 +216,7 @@ export default function RecebendoChamadas({
   valor = 8.2,
   dinamico = null,
   taxaDeslocamento = null,
+  nivelPassageiro = null,
   distanciaAteOrigem,
   distanciaDaCorrida,
   origem,
@@ -224,6 +234,7 @@ export default function RecebendoChamadas({
   aceitarPorGesto = false,
 }: RecebendoChamadaProps) {
   const insets = useSafeAreaInsets();
+  const { cores } = useTema();
   const pagamento =
     ICONE_PAGAMENTO[metodoPagamento ?? "dinheiro"] ?? ICONE_PAGAMENTO.dinheiro;
   const playerRef = useRef<AudioPlayer | null>(null);
@@ -602,9 +613,6 @@ export default function RecebendoChamadas({
           <View style={styles.painelRodape}>
             <View style={styles.painelLinha} />
             <Text style={styles.painelCategoria}>{titulo}</Text>
-            {reputacao ? (
-              <Text style={styles.painelTexto}>★ {reputacao}</Text>
-            ) : null}
           </View>
         </View>
 
@@ -613,9 +621,28 @@ export default function RecebendoChamadas({
               painel colorido ele não apareceria */}
           <OndasPulsando cor={corDestaque} />
           <View style={styles.ladoTopo}>
-            <Text style={styles.ladoTitulo}>Chamada</Text>
+            {/* nota e corridas do passageiro; sem elas fica o rótulo */}
+            <Text style={styles.ladoTitulo}>
+              {reputacao ? `★ ${reputacao}` : "Chamada"}
+            </Text>
+            {nivelPassageiro ? (
+              <View style={styles.selo}>
+                <Ionicons
+                  name="shield-checkmark"
+                  size={16}
+                  color={SELOS_DO_PASSAGEIRO[nivelPassageiro].cor}
+                />
+                <Text
+                  style={[
+                    styles.seloTexto,
+                    { color: SELOS_DO_PASSAGEIRO[nivelPassageiro].cor },
+                  ]}
+                >
+                  {SELOS_DO_PASSAGEIRO[nivelPassageiro].rotulo}
+                </Text>
+              </View>
+            ) : null}
           </View>
-          {botaoFechar}
           {rota}
           {/* o cartão inteiro aceita; o botão só deixa isso claro */}
           <View style={[styles.aceitar, styles.aceitarNoRodape]}>
@@ -710,6 +737,23 @@ export default function RecebendoChamadas({
             onRecusar={negociavel ? dispensar : closeAndUnload}
           />
         </Suspense>
+      ) : null}
+
+      {/* recusar a corrida normal: no canto de cima à direita da tela, no
+          lugar da lupa (que some durante a chamada) */}
+      {!negociavel ? (
+        <TouchableOpacity
+          style={[
+            styles.recusarNoTopo,
+            { top: insets.top, backgroundColor: cores.superficie },
+          ]}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Recusar a chamada"
+          onPress={closeAndUnload}
+        >
+          <Ionicons name="close" size={28} color={cores.icone} />
+        </TouchableOpacity>
       ) : null}
 
       <View
@@ -948,8 +992,40 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
   },
   // altura do botão de fechar, que fica sobre esta linha
-  ladoTopo: { height: 48, justifyContent: "center", marginBottom: 4 },
-  ladoTitulo: { color: "#BDBDBD", fontSize: 17 },
+  ladoTopo: {
+    minHeight: 48,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: 8,
+    rowGap: 4,
+    paddingTop: 6,
+    marginBottom: 10,
+  },
+  selo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  seloTexto: { fontSize: 15, fontWeight: "700" },
+  // mesmo tamanho e posição da lupa do menu de cima
+  recusarNoTopo: {
+    position: "absolute",
+    right: 14,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 4,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  ladoTitulo: { color: "#FFF", fontSize: 17, fontWeight: "600" },
   pontoTempoEstreito: { fontSize: 22 },
   pontoDistancia: { color: "#FFF", fontSize: 22, fontWeight: "700" },
   pontoEnderecoEstreito: { fontSize: 18, lineHeight: 23 },
